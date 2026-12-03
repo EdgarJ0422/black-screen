@@ -1,5 +1,6 @@
 // Black Screen: covers every monitor in pure black and keeps the PC awake.
-// Exit: Esc, double-click, or Alt+F4. Written for the C# 5 compiler that ships with Windows.
+// Exit: Esc, double-click, or Alt+F4. T toggles stay-on-top (off by default, so a windowed game
+// can sit above it). Written for the C# 5 compiler that ships with Windows.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,6 +21,7 @@ static class Native
     public const uint ES_CONTINUOUS = 0x80000000;
 
     public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+    public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_SHOWWINDOW = 0x0040;
 
@@ -44,14 +46,13 @@ sealed class BlackForm : Form
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.Black;
         ShowInTaskbar = false;
-        TopMost = true;
         KeyPreview = true;
         Bounds = bounds;
     }
 
-    public void Cover()
+    public void Cover(bool onTop)
     {
-        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, target.X, target.Y, target.Width, target.Height,
+        Native.SetWindowPos(Handle, onTop ? Native.HWND_TOPMOST : Native.HWND_NOTOPMOST, target.X, target.Y, target.Width, target.Height,
             Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
     }
 
@@ -72,6 +73,7 @@ sealed class BlackContext : ApplicationContext
     List<BlackForm> forms = new List<BlackForm>();
     string layout = "";
     bool rebuilding;
+    bool stayOnTop; // Off: other windows (e.g. a windowed game) can sit above the black screen.
 
     public BlackContext(int testSeconds)
     {
@@ -105,7 +107,7 @@ sealed class BlackContext : ApplicationContext
             f.FormClosed += OnClosed;
             forms.Add(f);
             f.Show();
-            f.Cover();
+            f.Cover(stayOnTop);
             if (s.Primary) primary = f;
         }
 
@@ -120,7 +122,7 @@ sealed class BlackContext : ApplicationContext
     {
         if (testSeconds > 0 && clock.Elapsed.TotalSeconds >= testSeconds) { ExitThread(); return; }
         if (CurrentLayout() != layout) Rebuild();
-        else foreach (BlackForm f in forms) f.Cover();
+        else if (stayOnTop) foreach (BlackForm f in forms) f.Cover(true);
     }
 
     bool Ready { get { return clock.ElapsedMilliseconds > GraceMs; } }
@@ -128,6 +130,11 @@ sealed class BlackContext : ApplicationContext
     void OnKey(object sender, KeyEventArgs e)
     {
         if (e.KeyCode == Keys.Escape && Ready) ExitThread();
+        else if (e.KeyCode == Keys.T)
+        {
+            stayOnTop = !stayOnTop;
+            foreach (BlackForm f in forms) f.Cover(stayOnTop); // Apply now: the timer only re-pins, never unpins.
+        }
     }
 
     void OnDoubleClick(object sender, MouseEventArgs e)
@@ -141,11 +148,11 @@ sealed class BlackContext : ApplicationContext
     }
 }
 
-static class Program
+public static class Program // Public so BlackScreen.ps1 can call Main.
 {
     // Exit codes: 0 normal, 2 already running, 3 keep-awake request refused.
     [STAThread]
-    static int Main(string[] args)
+    public static int Main(string[] args)
     {
         int testSeconds = 0;
         if (args.Length == 2 && args[0] == "--test-seconds") int.TryParse(args[1], out testSeconds);
