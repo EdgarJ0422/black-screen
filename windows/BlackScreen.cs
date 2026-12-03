@@ -107,7 +107,8 @@ sealed class BlackContext : ApplicationContext
             f.FormClosed += OnClosed;
             forms.Add(f);
             f.Show();
-            f.Cover(stayOnTop);
+            f.Cover(true); // Open above everything; NOTOPMOST alone would leave it behind the active window.
+            if (!stayOnTop) f.Cover(false); // Then drop to a normal window that stays in front until you switch away.
             if (s.Primary) primary = f;
         }
 
